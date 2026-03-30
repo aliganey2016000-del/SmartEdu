@@ -1,0 +1,32 @@
+name: Prisma Sync
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prisma-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Pull DB schema and generate client
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          npx prisma db pull
+          npx prisma generate
+
+      - name: Optional: Push schema to DB
+        if: ${{ secrets.PRISMA_PUSH == 'true' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx prisma db push

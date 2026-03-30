@@ -1,0 +1,225 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// --- Multi-tenant Foundation ---
+
+model School {
+  id          String   @id @default(cuid())
+  name        String
+  domain      String   @unique // school-a.smartedu.com
+  logoUrl     String?
+  themeColor  String?  @default("#3b82f6") // Modern blue
+  
+  // Customization
+  settings    Json?    @default("{}")
+  
+  // Relations
+  users       User[]
+  classes     Class[]
+  subjects    Subject[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([domain])
+}
+
+enum Role {
+  SUPER_ADMIN
+  SCHOOL_ADMIN
+  TEACHER
+  STUDENT
+  PARENT
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  role          Role      @default(STUDENT)
+  
+  // Multi-tenant Reference
+  schoolId      String?
+  school        School?   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  
+  // --- Gamification ---
+  xp            Int       @default(0)
+  level         Int       @default(1)
+  points        Int       @default(0) // Spendable currency
+  dailyStreak   Int       @default(1)
+  lastActive    DateTime? @default(now())
+  highestStreak Int       @default(1)
+  
+  // Relations
+  enrollments   Enrollment[]
+  submissions   Submission[]
+  achievements  UserAchievement[]
+  pointsLog     PointsHistory[]
+  
+  // Parent-Student Relation
+  children      User[]    @relation("ParentStudent")
+  parents       User[]    @relation("ParentStudent")
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([schoolId])
+  @@index([role])
+}
+
+// --- Academic Structures ---
+
+model Class {
+  id          String   @id @default(cuid())
+  name        String
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  
+  enrollments Enrollment[]
+  subjects    Subject[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([schoolId])
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  name        String
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  
+  classId     String
+  class       Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  
+  quizzes     Quiz[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([schoolId])
+  @@index([classId])
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  studentId String
+  student   User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, classId])
+}
+
+// --- Quizzes & Gamification Core ---
+
+model Quiz {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  xpReward    Int      @default(100)
+  pointsReward Int     @default(10)
+  
+  subjectId   String
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  
+  questions   Question[]
+  submissions Submission[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([subjectId])
+}
+
+model Question {
+  id        String   @id @default(cuid())
+  quizId    String
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  
+  text      String
+  type      String   @default("MULTIPLE_CHOICE")
+  options   Option[]
+  
+  createdAt DateTime @default(now())
+}
+
+model Option {
+  id         String   @id @default(cuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  
+  text       String
+  isCorrect  Boolean  @default(false)
+}
+
+model Submission {
+  id        String   @id @default(cuid())
+  quizId    String
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  
+  studentId String
+  student   User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  
+  score     Int
+  xpEarned  Int
+  
+  createdAt DateTime @default(now())
+
+  @@index([studentId])
+}
+
+// --- Gamification Tables ---
+
+model Achievement {
+  id          String   @id @default(cuid())
+  name        String
+  description String
+  badgeUrl    String
+  xpRequired  Int      @default(0)
+  
+  users       UserAchievement[]
+  
+  createdAt   DateTime @default(now())
+}
+
+model UserAchievement {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  achievementId String
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  unlockedAt    DateTime    @default(now())
+
+  @@unique([userId, achievementId])
+}
+
+model PointsHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  amount    Int // + or -
+  reason    String
+  
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
